@@ -1,0 +1,53 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it along with the papers below."
+title: "OptTx"
+authors:
+  - family-names: "Xu"
+    given-names: "Tianshi"
+version: 0.1.0b1
+license: MIT
+repository-code: "https://github.com/Hitenze/opttx_release"
+
+references:
+  - type: article
+    title: "Anderson Acceleration with Truncated Gram-Schmidt"
+    authors:
+      - family-names: "Tang"
+        given-names: "Ziyuan"
+      - family-names: "Xu"
+        given-names: "Tianshi"
+      - family-names: "He"
+        given-names: "Huan"
+      - family-names: "Saad"
+        given-names: "Yousef"
+      - family-names: "Xi"
+        given-names: "Yuanzhe"
+    journal: "SIAM Journal on Matrix Analysis and Applications"
+    volume: 45
+    issue: 4
+    start: 1850
+    end: 1872
+    year: 2024
+    doi: "10.1137/24M1648600"
+  - type: article
+    title: "Design Criteria for SGD Preconditioners: Local Conditioning, Noise Floors, and Basin Stability"
+    authors:
+      - family-names: "Scott"
+        given-names: "Mitchell"
+      - family-names: "Xu"
+        given-names: "Tianshi"
+      - family-names: "Tang"
+        given-names: "Ziyuan"
+      - family-names: "Pichette-Emmons"
+        given-names: "Alexandra"
+      - family-names: "Ye"
+        given-names: "Qiang"
+      - family-names: "Saad"
+        given-names: "Yousef"
+      - family-names: "Xi"
+        given-names: "Yuanzhe"
+    journal: "Transactions on Machine Learning Research"
+    issn: "2835-8856"
+    year: 2026
+    url: "https://arxiv.org/abs/2511.19716"
+    notes: "arXiv:2511.19716"

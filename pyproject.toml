@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=77.0.3", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opttx"
+version = "0.1.0b1"
+description = "JAX optimizers for multi-term scientific learning and matrix-free second-order training"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Tianshi Xu"}]
+dependencies = [
+    "jax>=0.10.2",
+    "jaxlib>=0.10.2",
+    "flax>=0.12.8",
+    "optax>=0.2.9",
+    "numpy>=2.0",
+]
+keywords = ["jax", "flax", "optax", "optimization", "pinn", "sciml"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://github.com/Hitenze/opttx_release"
+Repository = "https://github.com/Hitenze/opttx_release"
+Documentation = "https://github.com/Hitenze/opttx_release/blob/main/docs/guide/start.md"
+Issues = "https://github.com/Hitenze/opttx_release/issues"
+Changelog = "https://github.com/Hitenze/opttx_release/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "scipy>=1.14", "coverage[toml]>=7.6", "ruff==0.17.8", "mypy==2.5.0", "build>=1.2", "twine>=6.1", "packaging>=24.2"]
+docs = ["markdown-it-py>=3"]
+examples = ["matplotlib>=3.9", "tensorflow-datasets>=4.9", "tensorflow>=2.18; python_version<'3.14'"]
+bench = ["scipy>=1.14", "matplotlib>=3.9", "psutil>=6"]
+
+[tool.setuptools]
+packages = {find = {include = ["opttx*"]}}
+include-package-data = false
+
+[tool.setuptools.package-data]
+opttx = ["py.typed"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E9", "F", "I", "B023"]
+
+[tool.mypy]
+python_version = "3.11"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+files = ["opttx"]
+
+[tool.coverage.run]
+branch = true
+source = ["opttx"]
+relative_files = true
+
+[tool.coverage.report]
+precision = 2
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:"]
