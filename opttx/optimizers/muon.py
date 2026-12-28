@@ -6,6 +6,7 @@ Jordan (2024), https://kellerjordan.github.io/posts/muon/.
 from __future__ import annotations
 
 import math
+from numbers import Real
 from typing import Any
 
 import jax
@@ -13,7 +14,9 @@ import jax.numpy as jnp
 
 from ..hparams import ScalarOrSchedule, positive_int, reject_negative, static_bool, static_real
 from ..objective import Objective
+from ..solvers._linear import _vector_scale
 from ._matrix import update_leaves
+from ._utils import bias_factor, decay_factor
 from .base import BaseOptimizer, Proposal, Step
 
 
@@ -26,7 +29,10 @@ def _newton_schulz(
     ns_c: float,
 ) -> jnp.ndarray:
     """Run the polynomial iteration with the smaller Gram matrix."""
-    X = X / (jnp.linalg.norm(X) + eps)
+    # A power of two keeps the squares in range and changes no other digits.
+    scale, _ = _vector_scale(X)
+    X = X / scale
+    X = X / (jnp.linalg.norm(X) + eps / scale)
     transpose = X.shape[0] > X.shape[1]
 
     def ns_step(x, _):
@@ -75,10 +81,11 @@ class MUON(BaseOptimizer):
         if ns_coeffs is None:
             ns_coeffs = (3.4445, -4.775, 2.0315)
         if len(ns_coeffs) != 3 or not all(
-            isinstance(x, (float, int)) and math.isfinite(x) for x in ns_coeffs
+            isinstance(x, Real) and not isinstance(x, bool) and math.isfinite(x) for x in ns_coeffs
         ):
             raise ValueError("ns_coeffs must contain exactly three finite numbers")
-        self.ns_a, self.ns_b, self.ns_c = ns_coeffs
+        # NumPy scalars would promote FP32 matrices when x64 is enabled.
+        self.ns_a, self.ns_b, self.ns_c = map(float, ns_coeffs)
 
     def _init(self, params: Any) -> Any:
         def init_leaf(p: jax.Array) -> dict[str, Any]:
@@ -102,9 +109,11 @@ class MUON(BaseOptimizer):
             m = beta * state["momentum"] + (1.0 - beta) * g
             if self.nesterov:
                 # Look ahead one step for momentum, but use the current gradient.
-                direction = beta * (m / (1 - beta ** (t + 1))) + (1.0 - beta) * (g / (1 - beta**t))
+                direction = beta * (m / bias_factor(beta, t + 1)) + (1.0 - beta) * (
+                    g / bias_factor(beta, t)
+                )
             else:
-                direction = m / (1 - beta**t)
+                direction = m / bias_factor(beta, t)
 
             updated = {"momentum": m}
             if matrix:
@@ -120,12 +129,12 @@ class MUON(BaseOptimizer):
                 direction = direction * jnp.sqrt(jnp.maximum(1.0, cols / rows))
             else:
                 v = self.beta2_1d * state["variance"] + (1.0 - self.beta2_1d) * (g**2)
-                variance = v / (1.0 - self.beta2_1d**t)
+                variance = v / bias_factor(self.beta2_1d, t)
                 direction = direction / (jnp.sqrt(variance) + self.eps)
                 updated["variance"] = v
 
             if matrix or not self.wd_on_2d_only:
-                p = p * (1.0 - lr * wd)
+                p = p * decay_factor(p, lr, wd)
             return p - lr * direction, updated
 
         params, states = update_leaves(

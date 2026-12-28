@@ -129,8 +129,10 @@ class Shampoo(MatrixOptimizer):
                         1e-8,
                         t + 1,
                     )
-                scale = jnp.linalg.norm(reference) / (jnp.linalg.norm(direction) + self.eps)
-                direction = scale * direction
+                # An absolute offset here would shrink the step for small gradients.
+                length = vector_norm(direction)
+                scale = vector_norm(reference) / jnp.where(length > 0, length, 1)
+                direction = scale.astype(direction.dtype) * direction
             elif self.precond_frequency > 1:
                 last = t - t % self.precond_frequency
                 stale = (last >= max(1, self.start_preconditioning_step)) & ~self._refresh_due(t)

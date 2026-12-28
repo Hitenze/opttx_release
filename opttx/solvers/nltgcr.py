@@ -12,7 +12,10 @@ import jax
 import jax.numpy as jnp
 
 from ..hparams import positive_int, reject_negative, static_real
-from ._subspace import Basis, subspace_layout, vector_norm
+from ._subspace import Basis, inexact_tree, subspace_layout, vector_norm
+
+# Relative size below which a carried basis already contains a pair.
+_KNOWN = 1e-2
 
 
 def _scale(vector):
@@ -24,13 +27,16 @@ def _scale(vector):
 
 
 def _seed(direction, image, capacity):
-    """Leave the basis empty when the curvature image is zero."""
+    """Leave the basis empty when the curvature image is zero.
+
+    A nonfinite image must reach the parameters so that the step is rejected.
+    """
     basis = Basis.empty(direction, capacity)
     scale = _scale(image)
     # Combining both divisors can overflow even when each stage is representable.
     unit, scaled = jax.lax.optimization_barrier((image / scale, direction / scale))
     length = jnp.linalg.norm(unit)
-    valid = jnp.isfinite(length) & (length > 0)
+    valid = length != 0
     norm = jnp.where(valid, length, 1.0)
     p = jnp.where(valid, scaled / norm, 0.0)
     return Basis(
@@ -48,21 +54,56 @@ def iterate_nltgcr(
     """Refresh the final basis only when it will be reused on the next batch."""
     _, pack, unpack = subspace_layout(x0)
     residual = jax.tree.map(jnp.negative, initial_grad)
+    carry_basis = basis is not None
+
+    def extend(history, r, ar):
+        """Append a pair, or restart from it when the images are nearly dependent."""
+        p, ap, bound = history.orthogonalize(r, ar)
+        norm, length = vector_norm(ap), vector_norm(ar)
+        scale = jnp.where(norm == 0, 1.0, norm)
+        # The bound has units of inverse curvature. Multiplying by the curvature
+        # along r makes the restart independent of the scale of the loss.
+        growth = (bound / scale) * (length / vector_norm(r))
+        usable = (growth <= safeguard) & (norm >= history.eps) & jnp.isfinite(norm)
+        # A batch seen before adds nothing if the basis predicts both r and A r.
+        # Restarting would drop the directions of all other batches.
+        known = (
+            carry_basis
+            & (norm <= _KNOWN * length)
+            & (jnp.max(jnp.abs(p)) <= _KNOWN * jnp.max(jnp.abs(r)))
+        )
+        return jax.lax.cond(
+            usable,
+            lambda: history.append(p / scale, ap / scale, bound / scale),
+            lambda: jax.lax.cond(known, lambda: history, lambda: _seed(r, ar, mem_size)),
+        )
 
     def seed(r):
         return _seed(pack(r), pack(matvec(r)), mem_size)
 
-    carry_basis = basis is not None
-    if basis is None:
-        basis = seed(residual)
+    if carry_basis:
+        r = pack(residual)
+        unit = r / _scale(r)
+        # A residual outside the retained space would otherwise not move x.
+        unseen = vector_norm(basis.coefficients(unit)) <= _KNOWN * vector_norm(unit)
+        basis = jax.lax.cond(
+            basis.used == 0,
+            seed,
+            lambda res: jax.lax.cond(
+                unseen, lambda: extend(basis, r, pack(matvec(res))), lambda: basis
+            ),
+            residual,
+        )
     else:
-        basis = jax.lax.cond(basis.used == 0, seed, lambda _: basis, residual)
+        basis = seed(residual)
 
     def project(x, r, history):
         scale = _scale(r)
         unit = r / scale
         weights = history.coefficients(unit)
         d = jnp.sum(history.directions * weights[:, None], axis=0)
+        # Step to the side of the residual. With negative curvature this reverses
+        # the projection and the residual can grow.
         d = jnp.where(jnp.dot(d, unit) > 0, -d, d)
         return unpack(pack(x) - learning_rate * d * scale)
 
@@ -71,18 +112,7 @@ def iterate_nltgcr(
         x = project(x, r, history)
         residual = jax.tree.map(jnp.negative, grad_fn(x))
         r = pack(residual)
-        ar = pack(matvec(residual))
-        p, ap, bound = history.orthogonalize(r, ar)
-        norm = vector_norm(ap)
-        scale = jnp.where(norm == 0, 1.0, norm)
-        restart = (bound / scale > safeguard) | (norm < history.eps) | ~jnp.isfinite(norm)
-        updated = jax.lax.cond(
-            restart,
-            lambda _: _seed(r, ar, mem_size),
-            lambda _: history.append(p / scale, ap / scale, bound / scale),
-            None,
-        )
-        return x, r, updated
+        return x, r, extend(history, r, pack(matvec(residual)))
 
     initial = (x0, pack(residual), basis)
     count = maxiter if carry_basis else maxiter - 1
@@ -111,7 +141,7 @@ def nltgcr_solve_fori(
     positive_int("mem_size", mem_size)
     static_real("safeguard", safeguard, positive=True)
     reject_negative("learning_rate", learning_rate)
-    x0 = jax.tree.map(jnp.asarray, x0)
+    x0 = inexact_tree(x0)
     if maxiter == 0:
         return x0, 0
     params, _ = iterate_nltgcr(

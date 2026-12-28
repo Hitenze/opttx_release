@@ -2,6 +2,8 @@
 
 Cross-batch NL-TGCR retains up to `mem_size` direction pairs between calls. Use `iters_per_batch` to control the work before moving to the next batch.
 
+A batch may repeat after the basis has already captured its residual. In that case the retained pairs stay in place. When the residual of a new batch is orthogonal to all retained images, the first iteration computes one extra curvature product and adds its own pair. Set `mem_size` to cover the directions of all batches in a cycle.
+
 Changes in learning rate, damping or loss weights invalidate the pairs. The second call below changes damping and checks the reset flag.
 
 ```python

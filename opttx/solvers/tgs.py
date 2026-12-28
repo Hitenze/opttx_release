@@ -12,7 +12,7 @@ import jax
 import jax.numpy as jnp
 
 from ..hparams import positive_int, reject_negative, static_real
-from ._subspace import Basis, subspace_layout, vector_norm
+from ._subspace import Basis, inexact_tree, subspace_layout, vector_norm
 
 
 def _reverse(basis: Basis) -> Basis:
@@ -84,7 +84,7 @@ def tgs_solve_fori(
     positive_int("mem_size", mem_size)
     static_real("safeguard", safeguard, positive=True)
     reject_negative("learning_rate", learning_rate)
-    x0 = jax.tree.map(jnp.asarray, x0)
+    x0 = inexact_tree(x0)
     if maxiter == 0:
         return x0, 0
 

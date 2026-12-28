@@ -40,9 +40,6 @@ class GATLayer(nn.Module):
             )
         N = x.shape[0]
 
-        if self.add_self_loops:
-            adj = adj + jnp.eye(N, dtype=adj.dtype)
-
         h = nn.Dense(
             self.features * self.num_heads,
             use_bias=False,
@@ -63,7 +60,11 @@ class GATLayer(nn.Module):
         e = scores("attn_src")[:, None, :] + scores("attn_dst")[None, :, :]
         e = nn.leaky_relu(e, negative_slope=self.negative_slope)
 
-        edges = adj[:, :, None] != 0
+        edges = adj != 0
+        if self.add_self_loops:
+            # A signed diagonal entry must not cancel the added loop.
+            edges = edges | jnp.eye(N, dtype=bool)
+        edges = edges[:, :, None]
         logits = jnp.where(edges, e, -jnp.inf)
         # Avoid softmax over an all-masked row at an isolated node.
         logits = jnp.where(jnp.any(edges, axis=1, keepdims=True), logits, 0)

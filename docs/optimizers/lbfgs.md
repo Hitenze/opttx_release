@@ -1,6 +1,6 @@
 # L-BFGS
 
-L-BFGS uses `memory_size` recent parameter and gradient differences to choose a direction. A zoom line search evaluates trial points on the current batch.
+L-BFGS uses `memory_size` recent parameter and gradient differences to choose a direction. A zoom line search evaluates trial points on the current batch. It tries the full quasi-Newton step first.
 
 The zoom search runs with either the default `learning_rate=None` or a numeric direction scale set at construction. Runtime overrides are disabled.
 

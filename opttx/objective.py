@@ -10,6 +10,7 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
+from flax.core import unfreeze
 
 from .apply import apply_with_method
 from .hparams import (
@@ -37,6 +38,16 @@ _RESERVED = (
     "accelerator",
     "optimizer",
 )
+
+
+def _store_like(updated: Any, stored: Any) -> Any:
+    """Return mutable statistics in the container types and dtypes of the training state."""
+    leaves, layout = jax.tree.flatten(unfreeze(updated))
+    expected: Any = jax.tree.structure(unfreeze(stored))
+    if layout != expected:
+        raise ValueError("The model must preserve the structure of batch_stats")
+    # Frozen and plain dictionaries both flatten in sorted key order.
+    return _cast_like(jax.tree.unflatten(jax.tree.structure(stored), leaves), stored)
 
 
 def _inactive(fn: Callable[..., Any], x: Any) -> Any:
@@ -115,7 +126,7 @@ class BoundObjective:
         stats = self.variables.get("batch_stats")
         if self.update_stats:
             output, updates = result
-            return output, updates["batch_stats"]
+            return output, _store_like(updates["batch_stats"], stats)
         return result, stats
 
     def _evaluate_term(self, term: _Term, params: Any) -> tuple[Any, Metrics, Any]:
@@ -134,7 +145,11 @@ class BoundObjective:
             loss, aux, proposed = self._evaluate_term(term, params)
             ensure_metrics_static_and_scalar(aux)
             for key, value in aux.items():
-                if key in metrics or key.partition("/")[0] in _RESERVED:
+                # Accelerators prefix the metrics of the wrapped optimizer with base/.
+                root = key
+                while root.startswith("base/"):
+                    root = root.removeprefix("base/")
+                if key in metrics or root.partition("/")[0] in _RESERVED:
                     raise ValueError(f"Duplicate or reserved auxiliary metric: {key!r}")
                 metrics[key] = value
             name, weight = term.spec.name, term.weight

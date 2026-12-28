@@ -2,7 +2,9 @@
 
 [Truncated Gram–Schmidt (TGS)](https://doi.org/10.1137/24M1648600) accelerates gradient steps by orthogonalizing recent gradient differences. Each call starts a new subspace. The initial gradient step counts toward `tgs_iters`.
 
-`mem_size` bounds the history. `safeguard` limits growth of the basis and triggers a restart. A finite update can still raise the loss. Set `ensure_descent=True` to retry an uphill proposal with a single gradient step. If both trials fail, the state is unchanged.
+`mem_size` bounds the history. `safeguard` limits growth of the basis and triggers a restart. The bound is the root sum of squares over the retained pairs, as in the authors' C implementation. The restart rule in the paper is stated differently. The bound has units of inverse curvature, so multiply `safeguard` by 1/c after scaling the loss by c.
+
+ A finite update can still raise the loss. Set `ensure_descent=True` to retry an uphill proposal with a single gradient step. If both trials fail, the state is unchanged.
 
 For the loss `(p² − 1)² / 4`, a secant step near the local maximum at zero moves uphill. Here the optimizer accepts the gradient step from 0.25 to 0.2734375.
 

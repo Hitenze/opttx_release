@@ -27,6 +27,7 @@ from ._linear import (
     finish,
     iterate,
     setup,
+    strong_types,
     vector_finite,
 )
 
@@ -178,6 +179,7 @@ def _preconditioner(P: Any, AP: Any) -> tuple[Callable[[Any], Any], jax.Array]:
 def _pcg(matvec, b, minv, x0, maxiter, rtol, atol, *, fixed=False, harvest=True):
     """Shared CG and PCG recurrence. Only the latter allocates pair storage."""
     threshold, failure = setup(b, x0, maxiter, rtol, atol)
+    b, x0 = strong_types(b, x0)
     x, r0 = _initial_residual(matvec, b, x0)
     apply = lambda v: v if minv is None or not maxiter else checked_product(minv, v)
     z = apply(r0)

@@ -27,6 +27,6 @@ assert jnp.allclose(two.params, one.params * 0.975)
 assert jnp.isclose(n["hparams/learning_rate"], 0.05)
 ```
 
-A prebuilt `inject_hyperparams` transform accepts overrides only for registered top-level numeric keys in `allowed_hparams`. Optax-owned schedules retain their own clocks. A transform requiring extra trial arguments needs a dedicated manager.
+A prebuilt `inject_hyperparams` transform accepts overrides only for registered top-level numeric keys in `allowed_hparams`. Optax-owned schedules retain their own clocks. If a registered one becomes negative or nonfinite, the step returns `INVALID_INPUT`. A transform requiring extra trial arguments needs a dedicated manager.
 
 [Constructor and defaults](../reference/index.md#txoptaxoptimizer)

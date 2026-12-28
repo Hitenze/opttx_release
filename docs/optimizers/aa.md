@@ -1,6 +1,6 @@
 # Anderson acceleration
 
-Mix recent proposals from a base optimizer by solving a small least-squares problem. `mem_size` limits the history, `regularization` stabilizes the solve and `beta` damps the mixing. The solver screens out singular directions at the rounding scale of the rows that contribute to them.
+Mix recent proposals from a base optimizer by solving a small least-squares problem. `mem_size` limits the history, `regularization` stabilizes the solve relative to the squared size of the stored differences and `beta` damps the mixing. The solver screens out singular directions at the rounding scale of the rows that contribute to them.
 
 The example overrides the wrapped optimizer’s `base/learning_rate` for one step. The first step stores a base proposal. On later steps the current accelerator rate scales the entire gradient history before the fit. A change in loss weights clears the history.
 

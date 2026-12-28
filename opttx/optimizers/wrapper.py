@@ -7,11 +7,12 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optax
 
 from ..hparams import ScalarOrSchedule, reject_negative, resolve_hparam, validate_overrides
 from ..objective import Objective
-from .base import BaseOptimizer, Overrides, Proposal, Step
+from .base import BaseOptimizer, Overrides, Proposal, Step, _check_input
 
 
 class OptaxOptimizer(BaseOptimizer):
@@ -49,17 +50,31 @@ class OptaxOptimizer(BaseOptimizer):
         hparams: Mapping[str, ScalarOrSchedule],
     ) -> OptaxOptimizer:
         """Build a top-level injected transform with OptTx-managed schedules."""
-        initial = {
-            k: resolve_hparam(k, reject_negative(k, spec), jnp.asarray(0))
-            for k, spec in hparams.items()
-        }
+
+        def placeholder(name: str, spec: Any) -> Any:
+            # Optax injects Python and JAX numbers but not NumPy scalars.
+            if isinstance(spec, np.generic):
+                spec = spec.item()
+            value = resolve_hparam(name, reject_negative(name, spec), jnp.asarray(0))
+            if not callable(spec):
+                return value
+            # Every step replaces this value. A schedule for a later phase need
+            # not be finite at zero, and the state must be.
+            return jnp.where(jnp.isfinite(value), value, 0)
+
+        initial = {k: placeholder(k, spec) for k, spec in hparams.items()}
         tx = optax.inject_hyperparams(factory)(**initial)
         opt = cls(objective, tx, hparams)
         opt._specs = dict(hparams)
         return opt
 
     def _init(self, params: Any) -> Any:
-        state = self.optax_optimizer.init(params)
+        # A transform can return arrays it holds in a closure. Copy them so that
+        # donating the state does not delete the originals.
+        state = jax.tree.map(
+            lambda x: jnp.array(x) if isinstance(x, jax.Array) else x,
+            self.optax_optimizer.init(params),
+        )
         if self.DYNAMIC_HPARAMS and not hasattr(state, "hyperparams"):
             raise ValueError(
                 "Dynamic overrides require a top-level optax.inject_hyperparams transform"
@@ -115,9 +130,16 @@ class OptaxOptimizer(BaseOptimizer):
                 raise ValueError(
                     "Optax updates require floating arrays matching each parameter shape"
                 )
-        metrics = {f"hparams/{k}": v for k, v in getattr(new, "hyperparams", {}).items()}
+        used = getattr(new, "hyperparams", {})
+        metrics = {f"hparams/{k}": v for k, v in used.items()}
+        # Optax evaluates its own schedules. Registered names keep the OptTx range.
+        native = self.DYNAMIC_HPARAMS.intersection(getattr(new, "hyperparams_states", {}))
+        inputs_valid: Any = True
+        for k in sorted(native):
+            inputs_valid = inputs_valid & _check_input(k, used[k])
         if step.hp:
             new = new._replace(
                 hyperparams={**new.hyperparams, **{k: opt_state.hyperparams[k] for k in step.hp}}
             )
-        return Proposal(optax.apply_updates(step.params, updates), new, metrics, True)
+        params = optax.apply_updates(step.params, updates)
+        return Proposal(params, new, metrics, inputs_valid=inputs_valid)

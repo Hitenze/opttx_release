@@ -33,12 +33,43 @@
   accelerators offer a descent guard. Graph attention supports independent
   heads and isolated nodes.
 
+### Fixes since 0.1.0a6
+
+- L-BFGS tries the full quasi-Newton step first. The previous initial guess reused
+  the last step size and could keep every later step short. Trial points are
+  rounded to the parameter dtype, so an accepted step has the loss that the line
+  search saw.
+- CR no longer stalls on symmetric indefinite systems with matching positive and
+  negative eigenvalues. It stops near the least-squares point of a singular
+  system. The solver stores two more vectors.
+- NL-TGCR restarts no longer depend on the scale of the loss. Cross-batch NL-TGCR
+  keeps its basis when a batch repeats and adds a pair for a residual outside the
+  basis. Nonfinite curvature rejects the step.
+- Anderson `regularization` is relative to the squared size of the stored
+  differences and defaults to 1e-6. The absolute ridge disabled the acceleration
+  for small steps.
+- Updated batch statistics keep their stored container and dtypes. Weakly typed
+  scalars become strongly typed when a state is created.
+- GGN products skip integer and boolean model outputs. Empirical Fisher products
+  divide by the batch size before the reverse pass to avoid FP16 overflow.
+- Shampoo grafting, the SOAP eigenbasis and MUON updates behave the same for
+  small and large gradients. An FP16 or BF16 learning rate keeps weight decay.
+  Adam corrects its bias when `beta2` is close to one.
+- The Optax adapter supports donated states and schedules that are undefined
+  before their phase. It rejects negative values from registered native schedules.
+- GAT keeps a self-loop when the diagonal entry of the adjacency is −1.
+- Subspace solvers reject integer starting points. `build_damped_matvec` rejects a
+  negative array. Accelerators check the curvature type of the wrapped optimizer.
+
 ### Distribution and verification
 
 - OptTx requires Python 3.11 or later. The development extra includes SciPy.
 - Added installed-wheel checks, isolated examples, API docs, paired benchmarks
   and a release workflow that requires independent NVIDIA validation.
   Datasets and generated research outputs stay outside the distribution.
+- The tests, examples, benchmarks and release workflow live in the development
+  repository. The public repository carries the package and its documentation. The
+  `dev`, `examples` and `bench` extras serve the development repository.
 
 ## 0.1.0a6 (2026-12-02)
 

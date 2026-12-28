@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from numbers import Real
 from typing import Any
 
 import jax
@@ -47,9 +49,16 @@ def apply_nesterov(grads: Any, momentum_state: Any, beta: float) -> tuple[Any, A
     return direction, new_velocity
 
 
+def bias_factor(beta: float, step: Any) -> jax.Array:
+    """Return 1 - beta**step without losing it to FP32 rounding when beta is near one."""
+    if beta > 0.999:
+        return -jnp.expm1(step * math.log(beta))
+    return 1.0 - jnp.power(beta, step)
+
+
 def bias_correction(moment: Any, beta: float, step: jnp.ndarray) -> Any:
     """Remove the zero-initialization bias after step updates."""
-    correction_factor = 1.0 - jnp.power(beta, step)
+    correction_factor = bias_factor(beta, step)
     return jax.tree.map(lambda m: m / correction_factor, moment)
 
 
@@ -91,9 +100,18 @@ def adam_update(
     return direction, (m_new, v_new)
 
 
+def decay_factor(p: Any, learning_rate: Any, weight_decay: Any) -> Any:
+    """Return 1 - learning_rate * weight_decay in the precision of the parameter.
+
+    A half precision override would round the factor to one.
+    """
+    rate, decay = (
+        float(v) if isinstance(v, Real) else jnp.asarray(v, dtype=jnp.asarray(p).dtype)
+        for v in (learning_rate, weight_decay)
+    )
+    return 1.0 - rate * decay
+
+
 def apply_weight_decay(params: Any, learning_rate: float, weight_decay: float) -> Any:
     """Multiply each leaf by 1 - learning_rate * weight_decay."""
-    return jax.tree.map(
-        lambda p: p * (1.0 - learning_rate * weight_decay),
-        params,
-    )
+    return jax.tree.map(lambda p: p * decay_factor(p, learning_rate, weight_decay), params)

@@ -13,6 +13,14 @@ def vector_norm(x):
     return _scaled_dot(x, x).norm()
 
 
+def inexact_tree(params):
+    """Convert leaves to arrays. Integers would truncate every update."""
+    params = jax.tree.map(jnp.asarray, params)
+    if not all(jnp.issubdtype(p.dtype, jnp.inexact) for p in jax.tree.leaves(params)):
+        raise TypeError("Subspace solvers require inexact leaf dtypes")
+    return params
+
+
 def subspace_layout(params):
     """Pack history in at least float32 and restore the parameter leaf dtypes."""
     flat, unravel = ravel_pytree(params)

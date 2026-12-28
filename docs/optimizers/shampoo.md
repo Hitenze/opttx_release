@@ -4,6 +4,8 @@ Shampoo preconditions a gradient with damped inverse fourth roots of its row and
 
 When the gradient scale jumps between refreshes, a cached inverse root can amplify the next update. With `grafting="none"`, OptTx caps the direction's Frobenius norm before momentum. For a gradient `G` with two preconditioned axes, the cap is `B = sqrt(min(G.shape) / (1 - precond_beta))`. With one preconditioned axis, it is `sqrt(B * norm(G))`.
 
+Refreshes fall on multiples of `precond_frequency`, starting with the first one at or after `start_preconditioning_step`. With a frequency of 10 and a start of 11, the first refresh occurs on update 20.
+
 Here the first refresh occurs on update two. `grafting="adam"` matches the preconditioned direction’s norm to an Adam update and adds two moment buffers on eligible leaves. Other choices are `"sgd"` and `"none"`.
 
 ```python

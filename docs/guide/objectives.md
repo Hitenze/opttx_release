@@ -39,7 +39,7 @@ assert start["loss"] == 4 and weighted["loss"] == 8
 
 - `reduction="scalar"` expects a real floating scalar. Reduce over the axes that have a physical meaning for your problem.
 - `reduction="mean"` expects a vector of per-example floating losses. All nonscalar batch leaves share the leading sample size. OptTx averages that vector in at least FP32. This representation is required by [empirical Fisher](./curvature.md).
-- A loss may return `(loss, {"mae": scalar_array})`. Auxiliary names are global across terms. The namespaces `loss`, `weight`, `hparams`, `status`, `accepted`, `solver`, `qn`, `optimizer`, `accelerator`, `preconditioner` and `linesearch` are reserved. JIT requires static keys and scalar JAX arrays.
+- A loss may return `(loss, {"mae": scalar_array})`. Auxiliary names are global across terms. The namespaces `loss`, `weight`, `hparams`, `status`, `accepted`, `solver`, `qn`, `optimizer`, `accelerator`, `preconditioner` and `linesearch` are reserved, also behind a `base/` prefix. JIT requires static keys and scalar JAX arrays.
 
 A zero-weight term is disconnected from differentiation. By default its raw value is still computed for monitoring and can be nonfinite. Use `skip_zero_weight=True` to return zeros for its diagnostics and avoid the inactive forward execution. JAX still traces both branches, so supply a valid batch structure. An active mean over an empty sample is undefined. For changing batch shapes, prefer fixed shapes and an explicit mask.
 
@@ -47,7 +47,7 @@ A zero-weight term is disconnected from differentiation. By default its raw valu
 
 State holds **base keys**. OptTx folds the global step into each key, then folds in the term index for a multi-term objective. Keep term order stable. Every curvature product, line-search trial and final comparison within a step sees the same draw. A failed step preserves its draw for a retry.
 
-With `batch_stats_mode="frozen"`, supply initialized statistics and configure Flax to use running averages. A single-term objective can instead use `"update"` with a training-mode model. The accepted step stores the statistics from the forward pass at its input parameters exactly once. Multiple mutable terms would produce competing updates, so that combination raises an error.
+With `batch_stats_mode="frozen"`, supply initialized statistics and configure Flax to use running averages. A single-term objective can instead use `"update"` with a training-mode model. The accepted step stores the statistics from the forward pass at its input parameters exactly once. They keep the container type and dtypes of the stored statistics. Multiple mutable terms would produce competing updates, so that combination raises an error.
 
 ```python
 import jax

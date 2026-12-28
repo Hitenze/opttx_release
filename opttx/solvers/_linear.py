@@ -47,11 +47,24 @@ class _ScaledDot(NamedTuple):
     def shifted(self, exponent):
         return _ScaledDot(self.fraction, self.exponent + exponent)
 
+    def times(self, other):
+        """Multiply the mantissas so that neither product overflows."""
+        left, le = jnp.frexp(self.fraction)
+        right, re = jnp.frexp(other.fraction)
+        return _ScaledDot(left * right, self.exponent + other.exponent + le + re)
+
     def ratio(self, other):
         def rescaled():
             num, ne = jnp.frexp(self.fraction)
             den, de = jnp.frexp(other.fraction)
-            return jnp.ldexp(_divide(num, den), self.exponent - other.exponent + ne - de)
+            quotient = _divide(num, den)
+            exponent = self.exponent - other.exponent + ne - de
+            # JAX 0.10 differentiates ldexp at zero as if the exponent were zero.
+            info = jnp.finfo(quotient.dtype)
+            slope = jnp.ldexp(
+                jnp.ones_like(quotient), jnp.clip(exponent, info.minexp, info.maxexp - 1)
+            )
+            return jnp.where(quotient == 0, quotient * slope, jnp.ldexp(quotient, exponent))
 
         return jax.lax.cond(
             (self.exponent == 0) & (other.exponent == 0),
@@ -104,6 +117,8 @@ def _vector_scale(tree, *, preserve_components=False):
                     jnp.isfinite(smallest), jnp.minimum(upper_exp, bound), upper_exp
                 )
     _, exponent = jnp.frexp(largest)
+    # Scaling up a tiny component must not push the largest one out of range.
+    upper_exp = jnp.maximum(upper_exp, jnp.minimum(exponent - 1, 0))
     exponent = jnp.clip(exponent - 1, jnp.finfo(real_dtype).minexp, upper_exp)
     scale = jnp.ldexp(jnp.ones_like(largest), exponent)
     return scale, exponent
@@ -173,6 +188,11 @@ def vector_finite(tree: Any) -> jax.Array:
     for v in jax.tree.leaves(tree):
         finite = finite & jnp.all(jnp.isfinite(v))
     return finite
+
+
+def strong_types(*trees: Any) -> Any:
+    """Fix scalar dtypes, which a loop carry would otherwise promote after one step."""
+    return jax.tree.map(lambda x: jax.lax.convert_element_type(x, jnp.asarray(x).dtype), trees)
 
 
 def _initial_residual(matvec, b, x0):

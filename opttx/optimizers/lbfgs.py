@@ -13,14 +13,16 @@ from ..hparams import (
     static_real,
 )
 from ..objective import Objective
+from ..state import _cast_like
 from .base import BaseOptimizer, Proposal, Step
 
 
 class LBFGSOptimizer(BaseOptimizer):
     """Run a line search with a fixed batch and random draw.
 
-    Search directions and history use at least FP32. Trial evaluations
-    preserve model precision. Changing loss weights clears the history.
+    Search directions and history use at least FP32. Trial points are rounded
+    to the precision of the parameters and every search starts from a unit
+    step. Changing loss weights clears the history.
     """
 
     DYNAMIC_HPARAMS: frozenset[str] = frozenset()
@@ -49,6 +51,7 @@ class LBFGSOptimizer(BaseOptimizer):
             scale_init_precond=scale_init_precond,
             linesearch=optax.scale_by_zoom_linesearch(
                 max_linesearch_steps=max_linesearch_steps,
+                initial_guess_strategy="one",
             ),
         )
 
@@ -61,7 +64,8 @@ class LBFGSOptimizer(BaseOptimizer):
         dtype = jnp.result_type(step.value, jnp.asarray(0.0).dtype, jnp.float32)
 
         def trial(params: Any) -> jax.Array:
-            return jnp.asarray(step.problem.loss(params), dtype)
+            # The step size can promote FP32 leaves. Search over storable points only.
+            return jnp.asarray(step.problem.loss(_cast_like(params, step.params)), dtype)
 
         updates, new = self._opt.update(
             step.grads,

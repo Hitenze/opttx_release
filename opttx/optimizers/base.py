@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, Protocol, runtime_checkable
 import jax
 import jax.numpy as jnp
 
-from ..curvature import Curvature, Matvec, build_damped_matvec, linearize_curvature
+from ..curvature import Curvature, Matvec, _damped, linearize_curvature
 from ..hparams import reject_negative, resolve_hparam, static_bool, validate_overrides
 from ..metrics import ensure_metrics_static_and_scalar
 from ..objective import BoundObjective, Metrics, Objective
@@ -65,7 +65,7 @@ class Step:
 
     def damped_curvature(self, kind: Curvature) -> Matvec:
         operator = linearize_curvature(kind, self.problem, self.params)
-        return build_damped_matvec(operator, self.hp["damping"])
+        return _damped(operator, self.hp["damping"])
 
 
 class Proposal(NamedTuple):
@@ -73,6 +73,7 @@ class Proposal(NamedTuple):
     opt_state: Any
     diagnostics: dict[str, Any]
     valid: Any = True
+    inputs_valid: Any = True
 
 
 def finite_tree(tree: Any) -> jax.Array:
@@ -124,6 +125,12 @@ class BaseOptimizer(ABC):
     def _reset(self, params: Any, old: Any) -> Any:
         return self._init(params)
 
+    def _check_objective(self) -> None:
+        if getattr(self, "curvature_type", None) == "efisher" and any(
+            t.reduction != "mean" for t in self.objective.terms
+        ):
+            raise ValueError("Empirical Fisher requires reduction='mean' per-sample losses")
+
     def init(
         self, state: TrainState, *, example_batch: Overrides = None, validate: bool = False
     ) -> TrainState:
@@ -134,10 +141,7 @@ class BaseOptimizer(ABC):
         leaves = jax.tree.leaves(state.params)
         if not leaves or any(jnp.asarray(p).dtype not in self.SUPPORTED_DTYPES for p in leaves):
             raise TypeError("Use a nonempty tree of FP16, BF16, FP32 or FP64 parameters")
-        if getattr(self, "curvature_type", None) == "efisher" and any(
-            t.reduction != "mean" for t in self.objective.terms
-        ):
-            raise ValueError("Empirical Fisher requires reduction='mean' per-sample losses")
+        self._check_objective()
         if validate:
             if example_batch is None:
                 raise ValueError("validate=True requires example_batch")
@@ -234,6 +238,7 @@ class BaseOptimizer(ABC):
             params
         )
         proposal = self._propose(Step(problem, params, grads, value, hp, reset), old)
+        valid = valid & proposal.inputs_valid
         internal = _cast_like(proposal.opt_state, state.opt_state)
         candidate = state._updated(
             proposal.params, opt_state=internal, batch_stats=stats, history_signature=signature
@@ -296,7 +301,13 @@ def guard_descent(step: Step, trial: Proposal, fallback: Proposal, key: str) -> 
         operand=None,
     )
     diagnostics = {**trial.diagnostics, key: ~keep}
-    return Proposal(params, state, diagnostics, ok & trial.valid & fallback.valid)
+    return Proposal(
+        params,
+        state,
+        diagnostics,
+        ok & trial.valid & fallback.valid,
+        trial.inputs_valid & fallback.inputs_valid,
+    )
 
 
 class Accelerator(BaseOptimizer):
@@ -317,6 +328,9 @@ class Accelerator(BaseOptimizer):
             ["learning_rate", *(f"base/{k}" for k in base.DYNAMIC_HPARAMS)]
         )
         self.history_parameters = tuple(f"base/{key}" for key in base.history_parameters)
+
+    def _check_objective(self) -> None:
+        self.base._check_objective()
 
     def _empty_history(self, params: Any) -> dict[str, Any]:
         vector, _, _ = subspace_layout(params)
@@ -377,7 +391,7 @@ class Accelerator(BaseOptimizer):
         diagnostics.update(
             {"accelerator/history_size": updated["m"], "accelerator/reset": step.reset}
         )
-        trial = Proposal(unpack(params), state, diagnostics, base.valid)
+        trial = Proposal(unpack(params), state, diagnostics, base.valid, base.inputs_valid)
         return self._corrected(step, base, trial)
 
     def _corrected(self, step: Step, base: Proposal, trial: Proposal) -> Proposal:

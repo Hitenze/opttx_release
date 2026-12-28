@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from .hparams import reject_negative
 from .objective import BoundObjective, Objective, _Term
@@ -25,10 +26,27 @@ def check_curvature(kind: Curvature) -> Curvature:
 
 def _ggn(problem: BoundObjective, term: _Term, params: Any) -> Matvec:
     """Use the full batched Jacobian, including cross-sample dependencies."""
-    forward = term.when_active(lambda p: problem.forward(term, p)[0])
-    out, jvp = jax.linearize(forward, params)
-    _, vjp = jax.vjp(forward, params)
-    loss = term.when_active(lambda y: term.reduced(y)[0])
+
+    model = term.when_active(lambda p: problem.forward(term, p)[0])
+    shapes, layout = jax.tree.flatten(jax.eval_shape(model, params))
+    moving = [jnp.issubdtype(x.dtype, jnp.inexact) for x in shapes]
+
+    def forward(p: Any) -> tuple[list[Any], list[Any]]:
+        leaves = jax.tree.leaves(model(p))
+        return (
+            [x for x, keep in zip(leaves, moving, strict=True) if keep],
+            [x for x, keep in zip(leaves, moving, strict=True) if not keep],
+        )
+
+    out, jvp, constant = jax.linearize(forward, params, has_aux=True)
+    _, vjp, _ = jax.vjp(forward, params, has_aux=True)
+
+    def combine(active: list[Any]) -> Any:
+        """Put integer and Boolean outputs back in place. They carry no tangent."""
+        a, c = iter(active), iter(constant)
+        return jax.tree.unflatten(layout, [next(a) if keep else next(c) for keep in moving])
+
+    loss = term.when_active(lambda y: term.reduced(combine(y))[0])
     _, hy = jax.linearize(jax.grad(loss), out)
     return lambda v: vjp(hy(jvp(v)))[0]
 
@@ -51,7 +69,8 @@ def _efisher(problem: BoundObjective, term: _Term, params: Any) -> Matvec:
     losses = term.when_active(lambda p: term.losses(problem.forward(term, p)[0])[0])
     _, jvp = jax.linearize(losses, params)
     _, vjp = jax.vjp(losses, params)
-    return lambda v: jax.tree.map(lambda x: x / count, vjp(jvp(v))[0])
+    # Average before the transpose. The sum over a large batch can overflow FP16.
+    return lambda v: vjp(jvp(v) / count)[0]
 
 
 def linearize_curvature(kind: str, problem: BoundObjective, params: Any) -> Matvec:
@@ -125,11 +144,19 @@ def build_efisher_matvec(
 
 
 def build_damped_matvec(base_matvec: Matvec, damping: Any) -> Matvec:
-    """Add a nonnegative Tikhonov shift to a matrix-free operator."""
-    reject_negative("damping", damping)
-    if jnp.ndim(damping) != 0:
-        raise ValueError("damping must be scalar")
+    """Add a nonnegative Tikhonov shift to a matrix-free operator.
 
+    A traced shift cannot be checked here. Validate it before compiling.
+    """
+    reject_negative("damping", damping)
+    if isinstance(damping, (jax.Array, np.generic, np.ndarray)) and not isinstance(
+        damping, jax.core.Tracer
+    ):
+        reject_negative("damping", np.asarray(damping).item())
+    return _damped(base_matvec, damping)
+
+
+def _damped(base_matvec: Matvec, damping: Any) -> Matvec:
     def damped(v: Any) -> Any:
         return jax.tree.map(
             lambda av, u: jnp.asarray(av + damping * u, dtype=jnp.asarray(u).dtype),

@@ -2,7 +2,9 @@
 
 The [nonlinear truncated generalized conjugate residual method](https://doi.org/10.1137/23M1576360) builds a fresh subspace on each batch. It recomputes gradients at inner iterates and orthogonalizes curvature images. The default curvature is GGN.
 
-`nltgcr_iters` limits inner work, `mem_size` caps the retained directions and `safeguard` controls restarts.
+`nltgcr_iters` limits inner work, `mem_size` caps the retained directions and `safeguard` controls restarts. The growth bound compared with `safeguard` is multiplied by the curvature along the residual, so scaling the loss does not change when the basis restarts.
+
+The method assumes positive curvature. Each step moves to the side of the negative gradient. For a direction of negative curvature this reverses the projection, and the gradient norm can grow. Use GGN or empirical Fisher products, or add enough damping to a Hessian.
 
 ```python
 import jax

@@ -33,6 +33,20 @@ def _masters(params: Any) -> tuple[jax.Array, ...]:
     return tuple(jnp.asarray(p, jnp.float32) for p in jax.tree.leaves(params) if _low(p))
 
 
+def _strong(tree: Any) -> Any:
+    """Convert leaves to arrays with fixed dtypes.
+
+    A weakly typed scalar promotes differently from the same value after a
+    rollback or a restored checkpoint.
+    """
+
+    def convert(leaf: Any) -> jax.Array:
+        x = jnp.asarray(leaf)
+        return jax.lax.convert_element_type(x, x.dtype) if getattr(x, "weak_type", False) else x
+
+    return jax.tree.map(convert, tree)
+
+
 def _cast_like(tree: Any, template: Any) -> Any:
     return jax.tree.map(lambda x, p: jnp.asarray(x, dtype=jnp.asarray(p).dtype), tree, template)
 
@@ -87,10 +101,10 @@ class TrainState:
             raise ValueError("Provide optimizer or opt_state, not both")
         state = cls(
             _normalize_step(step),
-            jax.tree.map(jnp.asarray, params),
+            _strong(params),
             opt_state,
             apply_fn,
-            batch_stats,
+            _strong(batch_stats),
             rngs,
         )
         return optimizer.init(state) if optimizer is not None else state
@@ -98,7 +112,7 @@ class TrainState:
     def with_params(self, params: Any) -> TrainState:
         """Replace weights and clear incompatible optimizer history and shadows."""
         return self.replace(
-            params=jax.tree.map(jnp.asarray, params),
+            params=_strong(params),
             master_params=None,
             opt_state=None,
             optimizer_name=None,
@@ -118,9 +132,9 @@ class TrainState:
     def working_params(self) -> Any:
         """Return FP32 master leaves in place of FP16 and BF16 parameters."""
         if not self.master_params:
-            return jax.tree.map(jnp.asarray, self.params)
+            return _strong(self.params)
         shadows = iter(self.master_params)
-        return jax.tree.map(lambda p: next(shadows) if _low(p) else jnp.asarray(p), self.params)
+        return jax.tree.map(lambda p: next(shadows) if _low(p) else p, _strong(self.params))
 
     def _updated(self, params: Any, **updates: Any) -> TrainState:
         published = _cast_like(params, self.params)

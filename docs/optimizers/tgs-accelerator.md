@@ -2,7 +2,7 @@
 
 The TGS accelerator retains orthogonalized differences between calls. The wrapped manager keeps its own moments. Configure `base/learning_rate` for the base step and `learning_rate` for the correction.
 
-`mem_size` limits retained pairs and `safeguard` controls restarts. For a fresh subspace at every step use [TGS](./tgs.md).
+`mem_size` limits retained pairs and `safeguard` controls restarts as described for [TGS](./tgs.md). For a fresh subspace at every step use the TGS optimizer.
 
 ```python
 import jax

@@ -21,7 +21,7 @@ for model in models:
 assert attention_bytes(4, 2, jnp.float32) == 128
 ```
 
-A GCN can add self-loops and apply symmetric degree normalization. Disable normalization and self-loop insertion if the adjacency is already prepared. GAT treats nonzero entries as edges and learns separate source and destination vectors for each head. Without self-loops an isolated row has zero attention. Hidden GAT layers concatenate heads and the output averages them.
+A GCN can add self-loops and apply symmetric degree normalization. Disable normalization and self-loop insertion if the adjacency is already prepared. GAT treats nonzero entries as edges and learns separate source and destination vectors for each head. Self-loops are added to the edge mask regardless of the diagonal of the adjacency. Without self-loops an isolated row has zero attention. Hidden GAT layers concatenate heads and the output averages them.
 
 Set `param_dtype` for storage and `dtype` for the computation. During training pass `training=True` and supply a dropout key. An application adapter can unpack a tuple from a single batch key and forward `rngs` to `model.apply`.
 

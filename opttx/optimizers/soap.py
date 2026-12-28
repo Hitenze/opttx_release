@@ -14,10 +14,15 @@ from ._matrix import MatrixOptimizer, update_grams
 from ._utils import adam_update
 
 
+def _shift(A: jnp.ndarray, jitter: float) -> jnp.ndarray:
+    """Add jitter times the mean eigenvalue so that small gradients keep their basis."""
+    mean = jnp.trace(A) / A.shape[0]
+    return A + jitter * jnp.where(mean > 0, mean, 1.0) * jnp.eye(A.shape[0], dtype=A.dtype)
+
+
 def _eigh_desc(A: jnp.ndarray, jitter: float) -> jnp.ndarray:
     """Return eigenvectors in descending eigenvalue order."""
-    eye = jnp.eye(A.shape[0], dtype=A.dtype)
-    _, Q = jnp.linalg.eigh(A + jitter * eye, symmetrize_input=False)
+    _, Q = jnp.linalg.eigh(_shift(A, jitter), symmetrize_input=False)
     return Q[:, ::-1]
 
 
@@ -34,11 +39,10 @@ def _qr_refresh(
     sort_idx = jnp.argsort(est_eig)[::-1]
     V_perm = jnp.take(V, sort_idx, axis=axis)
     Q_sorted = Q[:, sort_idx]
-    eye = jnp.eye(A.shape[0], dtype=A.dtype)
+    shifted = _shift(A, jitter)
 
     def iter_step(index: int, Q_curr: jnp.ndarray) -> jnp.ndarray:
-        power_iter = (A + jitter * eye) @ Q_curr
-        Q_new, _ = jnp.linalg.qr(power_iter)
+        Q_new, _ = jnp.linalg.qr(shifted @ Q_curr)
         return Q_new
 
     Q_new = jax.lax.fori_loop(0, power_iter_steps, iter_step, Q_sorted)

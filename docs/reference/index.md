@@ -292,7 +292,7 @@ Solve a positive definite system with an optional SPD inverse preconditioner.
 tx.cr_solve(matvec, b, x0=None, maxiter=10, *, rtol=1e-05, atol=0.0)
 ```
 
-Solve Ax=b with a norm tolerance and one look-ahead step at orthogonality.
+Solve Ax=b to a residual norm tolerance.
 
 ### tx.SolveResult
 
@@ -593,7 +593,7 @@ tx.AAAccelerator(
     learning_rate=1.0,
     beta=1.0,
     mem_size=5,
-    regularization=1e-10,
+    regularization=1e-06,
     *,
     ensure_descent=False,
 )
